@@ -36,87 +36,63 @@ function sleep(s) {
 
 async function getPosts() {
   const result = await pool.query(`
+WITH local_users AS (
     SELECT id
-    FROM post
-    WHERE ap_id NOT LIKE $1
-    AND published < NOW() - INTERVAL '${purgeOlderThanDays} days'
-    AND id NOT IN (
-      SELECT post_id
-      FROM post_saved
-      UNION
-      SELECT post_id
-      FROM post_like
-      WHERE person_id IN (
-          SELECT id
-          FROM person
-          WHERE actor_id LIKE $1
-      )
-      UNION
-      SELECT post_id
-      FROM post_read
-      WHERE person_id IN (
-          SELECT id
-          FROM person
-          WHERE actor_id LIKE $1
-      )
-      UNION
-      SELECT post_id
-      FROM comment
-      WHERE creator_id IN (
-          SELECT id
-          FROM person
-          WHERE actor_id LIKE $1
-      )
-      UNION
-      SELECT post_id
-      FROM comment_like
-      WHERE person_id IN (
-          SELECT id
-          FROM person
-          WHERE actor_id LIKE $1
-      )
-      UNION
-      SELECT post_id
-      FROM comment
-      WHERE id IN (
-          SELECT comment_id
-          FROM comment_reply
-          WHERE recipient_id IN (
-              SELECT id
-              FROM person
-              WHERE actor_id LIKE $1
-          )
-      )
-      UNION
-      SELECT post_id
-      FROM comment
-      WHERE id IN (
-          SELECT comment_id
-          FROM comment_report
-          WHERE creator_id IN (
-              SELECT id
-              FROM person
-              WHERE actor_id LIKE $1
-          )
-      )
-      UNION
-      SELECT post_id
-      FROM comment
-      WHERE id IN (
-          SELECT comment_id
-          FROM comment_saved
-          WHERE person_id IN (
-              SELECT id
-              FROM person
-              WHERE actor_id LIKE $1
-          )
-      )
-    )
-    AND id NOT IN (
-        SELECT post_id
-        FROM comment
-        WHERE published >= NOW() - INTERVAL '${purgeOlderThanDays} days'
-    )
+    FROM person
+    WHERE actor_id LIKE $1
+)
+SELECT p.id
+FROM post p
+WHERE p.ap_id NOT LIKE $1
+  AND p.published < NOW() - INTERVAL '${purgeOlderThanDays} days'
+  AND NOT EXISTS (
+      SELECT 1 FROM comment c
+      WHERE c.post_id = p.id
+      AND c.published >= NOW() - INTERVAL '${purgeOlderThanDays} days'
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM post_saved ps
+      WHERE ps.post_id = p.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM post_like pl
+      JOIN local_users u ON pl.person_id = u.id
+      WHERE pl.post_id = p.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM post_read pr
+      JOIN local_users u ON pr.person_id = u.id
+      WHERE pr.post_id = p.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM comment c
+      JOIN local_users u ON c.creator_id = u.id
+      WHERE c.post_id = p.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM comment c
+      JOIN comment_like cl ON c.id = cl.comment_id
+      JOIN local_users u ON cl.person_id = u.id
+      WHERE c.post_id = p.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM comment c
+      JOIN comment_reply cr ON c.id = cr.comment_id
+      JOIN local_users u ON cr.recipient_id = u.id
+      WHERE c.post_id = p.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM comment c
+      JOIN comment_report crpt ON c.id = crpt.comment_id
+      JOIN local_users u ON crpt.creator_id = u.id
+      WHERE c.post_id = p.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM comment c
+      JOIN comment_saved cs ON c.id = cs.comment_id
+      JOIN local_users u ON cs.person_id = u.id
+      WHERE c.post_id = p.id
+  )
     LIMIT ${purgeBatchSize};
   `, [
     `${localUrl}%`,
