@@ -127,8 +127,8 @@ async function purgePictrs(pool) {
   for await (const [i, pic] of pics.rows.entries()) {
     const alias = path.basename(url.parse(pic.thumbnail_url).pathname);
     if (pic.action === 'purge') {
+      const purgeUrl = `${pictrsUrl}/internal/purge?alias=${alias}`
       try {
-        const purgeUrl = `${pictrsUrl}/internal/purge?alias=${alias}`
         if (!process.env.DRY_RUN) {
           await (await fetch(purgeUrl, {
             method: 'POST',
